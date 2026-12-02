@@ -40,6 +40,11 @@ describe('TableAttributes', () => {
       expect(out).toContain('cellspacing="0"');
     });
 
+    it('reads a border attribute without a value as 1, as browsers do', () => {
+      create().setContent('<table border><tbody><tr><td>a</td></tr></tbody></table>');
+      expect(html(editor)).toContain('border="1"');
+    });
+
     it('drops a non-numeric border, cellpadding or cellspacing', () => {
       create().setContent('<table border="x" cellpadding="javascript:1" cellspacing="-2"><tbody><tr><td>a</td></tr></tbody></table>');
       const out = html(editor);
@@ -97,11 +102,29 @@ describe('TableAttributes', () => {
       expect(html(editor)).toContain('width: 100%');
     });
 
-    it('keeps the computed min-width beside a style without a width', () => {
+    it("doesn't write the editor's minimum column width into the saved HTML", () => {
+      // The editor keeps an empty column at least 25px wide while editing.
+      // Written out (`<col style="min-width: 25px">` and a table min-width),
+      // it made a 1px divider column 25px wide in the sent message.
       create().setContent('<table style="border-collapse: collapse"><tbody><tr><td>a</td><td>b</td></tr></tbody></table>');
       const out = html(editor);
-      expect(out).toContain('min-width: 50px');
+      expect(out).not.toContain('min-width');
+      expect(out).toContain('<colgroup><col><col></colgroup>');
       expect(out).toContain('border-collapse: collapse');
+    });
+
+    it('writes a column width under 25px as it is, so a 1px column set as the column width stays 1px', () => {
+      create().setContent('<table><tbody><tr><td colwidth="84">a</td><td colwidth="1">b</td></tr></tbody></table>');
+      const out = html(editor);
+      expect(out).toMatch(/<colgroup><col style="width: 84px;?"><col style="width: 1px;?"><\/colgroup>/);
+      expect(out).toMatch(/<table [^>]*style="width: 85px;?"/);
+    });
+
+    it('writes the width of a column that has one, and a bare col for one that has none', () => {
+      create().setContent('<table><tbody><tr><td colwidth="100">a</td><td>b</td></tr></tbody></table>');
+      const out = html(editor);
+      expect(out).toMatch(/<colgroup><col style="width: 100px;?"><col><\/colgroup>/);
+      expect(out).not.toContain('min-width');
     });
 
     it('keeps the width of resized columns beside a background', () => {
@@ -225,12 +248,159 @@ describe('TableAttributes', () => {
     });
   });
 
+  describe('spacing and width', () => {
+    /** The output's cells, parsed. */
+    const cells = (): HTMLElement[] => {
+      const host = container.ownerDocument.createElement('div');
+      host.innerHTML = html(editor);
+      return Array.from(host.querySelectorAll('td, th'));
+    };
+
+    /** The output's table, parsed. */
+    const table = (): HTMLElement => {
+      const host = container.ownerDocument.createElement('div');
+      host.innerHTML = html(editor);
+      return host.querySelector('table') as HTMLElement;
+    };
+
+    /** Put the cursor in the text of the cell holding `text`. */
+    const cursorInCell = (text: string): void => {
+      const tiptap = editor.getTipTap()!;
+      let target = -1;
+      tiptap.state.doc.descendants((node, pos) => {
+        if (target < 0 && node.isText && node.text === text) target = pos;
+      });
+      tiptap.commands.setTextSelection(target);
+    };
+
+    it("keeps a table's top and bottom margins", () => {
+      create().setContent('<table style="margin-top: 6px; margin-bottom: 4pt"><tbody><tr><td>a</td></tr></tbody></table>');
+      expect(table().style.marginTop).toBe('6px');
+      expect(table().style.marginBottom).toBe('4pt');
+    });
+
+    it("drops a table margin that is not allowlisted", () => {
+      create().setContent('<table style="margin-top: -6px; margin-bottom: calc(1px + 2px)"><tbody><tr><td>a</td></tr></tbody></table>');
+      expect(table().style.marginTop).toBe('');
+      expect(table().style.marginBottom).toBe('');
+    });
+
+    it("keeps a cell's padding", () => {
+      create().setContent('<table><tbody><tr><td style="padding: 0 12px">a</td></tr></tbody></table>');
+      const style = cells()[0].style;
+      expect(style.paddingTop).toBe('0px');
+      expect(style.paddingRight).toBe('12px');
+      expect(style.paddingBottom).toBe('0px');
+      expect(style.paddingLeft).toBe('12px');
+    });
+
+    it('drops a negative or computed padding', () => {
+      create().setContent('<table><tbody><tr><td style="padding-left: -4px; padding-right: var(--x)">a</td></tr></tbody></table>');
+      expect(cells()[0].style.paddingLeft).toBe('');
+      expect(cells()[0].style.paddingRight).toBe('');
+    });
+
+    it("reads a cell's legacy width attribute as its width", () => {
+      create().setContent('<table><tbody><tr><td width="84">a</td><td width="40%">b</td></tr></tbody></table>');
+      expect(cells()[0].style.width).toBe('84px');
+      expect(cells()[1].style.width).toBe('40%');
+    });
+
+    it('keeps a 1px divider cell 1px wide, in any row', () => {
+      create().setContent(
+        '<table><tbody><tr><td>a</td><td>b</td></tr>' +
+          '<tr><td style="width: 1px; background-color: #9b9b9b">&nbsp;</td><td>c</td></tr></tbody></table>'
+      );
+      const divider = cells()[2];
+      expect(divider.style.width).toBe('1px');
+      expect(divider.style.backgroundColor).toBe('rgb(155, 155, 155)');
+    });
+
+    it("lets the column's width win once one is set", () => {
+      create().setContent('<table><tbody><tr><td style="width: 84px; background-color: red">a</td></tr></tbody></table>');
+      cursorInCell('a');
+      editor.getTipTap()!.commands.setTableColumnWidth(120);
+      const cell = cells()[0];
+      expect(cell.style.width).toBe('');
+      expect(cell.style.backgroundColor).toBe('red');
+      expect(html(editor)).toContain('width: 120px');
+    });
+
+    it("drops the cell's own width once the column width is set, and leaves none when it is cleared", () => {
+      create().setContent('<table><tbody><tr><td width="84" style="background-color: red">a</td></tr></tbody></table>');
+      cursorInCell('a');
+      editor.getTipTap()!.commands.setTableColumnWidth(200);
+      editor.getTipTap()!.commands.setTableColumnWidth(null);
+      const cell = cells()[0];
+      expect(cell.style.width).toBe('');
+      expect(cell.getAttribute('colwidth')).toBeNull();
+      expect(cell.style.backgroundColor).toBe('red');
+    });
+
+    it("keeps the cell's own width when its column has no real width", () => {
+      create().setContent('<table><tbody><tr><td colwidth="0" style="width: 1px">a</td></tr></tbody></table>');
+      expect(cells()[0].style.width).toBe('1px');
+    });
+
+    it('keeps padding, width and margins through a paste', () => {
+      create().setContent('<p>x</p>');
+      editor.getTipTap()!.view.pasteHTML(
+        '<table style="margin-top: 6px"><tbody><tr><td style="padding: 3px; width: 84px">a</td></tr></tbody></table>'
+      );
+      expect(table().style.marginTop).toBe('6px');
+      expect(cells()[0].style.paddingTop).toBe('3px');
+      expect(cells()[0].style.width).toBe('84px');
+    });
+
+    it('still keeps the side border and background beside them', () => {
+      create().setContent(
+        '<table><tbody><tr><td style="border-right: 1px solid #9b9b9b; background-color: #eee; padding: 2px">a</td></tr></tbody></table>'
+      );
+      const style = cells()[0].style;
+      expect(style.borderRightWidth).toBe('1px');
+      expect(style.borderRightStyle).toBe('solid');
+      expect(style.backgroundColor).toBe('rgb(238, 238, 238)');
+      expect(style.paddingTop).toBe('2px');
+    });
+  });
+
   describe('editor view', () => {
     it('shows the table style and attributes in the editor', () => {
       create().setContent('<table border="2" style="background-color: red"><tbody><tr><td>a</td></tr></tbody></table>');
       const table = container.querySelector('.md-editor-body table') as HTMLTableElement;
       expect(table.getAttribute('border')).toBe('2');
       expect(table.style.backgroundColor).toBe('red');
+    });
+
+    it('shows a column width under 25px as it is saved, not widened to 25px', () => {
+      create().setContent('<table border="0" cellpadding="0"><tbody><tr><td colwidth="84">a</td><td colwidth="1">b</td></tr></tbody></table>');
+      const table = container.querySelector('.md-editor-body table') as HTMLTableElement;
+      const cols = Array.from(table.querySelectorAll('col')) as HTMLElement[];
+      expect(cols.map((col) => col.style.width)).toEqual(['84px', '1px']);
+      expect(table.style.width).toBe('85px');
+    });
+
+    it('drops a stale minimum when a column gets a narrow width, and the narrow width when it is cleared', () => {
+      create().setContent('<table border="1"><tbody><tr><td>a</td><td>b</td></tr></tbody></table>');
+      const tiptap = editor.getTipTap()!;
+      let pos = -1;
+      tiptap.state.doc.descendants((node, p) => {
+        if (pos < 0 && node.isText && node.text === 'a') pos = p;
+      });
+      tiptap.commands.setTextSelection(pos);
+      const firstCol = () => container.querySelector('.md-editor-body table col') as HTMLElement;
+      tiptap.commands.setTableColumnWidth(10);
+      expect(firstCol().style.width).toBe('10px');
+      expect(firstCol().style.minWidth).toBe('');
+      tiptap.commands.setTableColumnWidth(null);
+      expect(firstCol().style.width).toBe('');
+    });
+
+    it('keeps the colgroup first in the table, where column resizing looks for it, beside a caption', () => {
+      create().setContent('<table><caption>Cap</caption><tbody><tr><td>a</td></tr></tbody></table>');
+      const table = container.querySelector('.md-editor-body table') as HTMLTableElement;
+      expect(table.firstElementChild!.tagName).toBe('COLGROUP');
+      expect(table.querySelector('caption')!.textContent).toBe('Cap');
     });
 
     it('shows a style width in the editor, not only in the output', () => {

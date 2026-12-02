@@ -22,6 +22,7 @@ import {
   isInTable,
   mergeCells,
   selectedRect,
+  splitCell,
   selectionCell,
   __insertCells,
   __pastedCells,
@@ -67,6 +68,8 @@ declare module '@tiptap/core' {
       deleteTableColumns: () => ReturnType;
       /** Merge the selected cells, then drop any row the merge left empty. */
       mergeTableCells: () => ReturnType;
+      /** Split the cell at the selection, without giving each new cell its width. */
+      splitTableCell: () => ReturnType;
       copyTableRows: () => ReturnType;
       cutTableRows: () => ReturnType;
       pasteTableRows: (before: boolean) => ReturnType;
@@ -182,6 +185,14 @@ function retype(tr: Transaction, positions: number[], type: NodeType): void {
     const cell = tr.doc.nodeAt(pos);
     if (cell && cell.type !== type) tr.setNodeMarkup(pos, type, cell.attrs);
   }
+}
+
+/** Remove the width of the cell's own style (not its column width) from the cell at `pos`. */
+function dropOwnWidth(tr: Transaction, pos: number): void {
+  const cell = tr.doc.nodeAt(pos);
+  if (!cell || !cell.attrs.style) return;
+  const style = mergeStyle(cell.attrs.style, { width: null }, CELL_STYLE_RULES);
+  if (style !== cell.attrs.style) tr.setNodeMarkup(pos, null, { ...cell.attrs, style });
 }
 
 /**
@@ -312,7 +323,29 @@ export const TableCommands = Extension.create<Record<string, never>, TableComman
           if (dispatch) {
             // mergeCells adds its steps to the command's transaction (state.tr).
             mergeCells(state, () => {});
+            // The merged cell keeps the first cell's attributes, but not its
+            // width, which was that cell's alone. It is selected after a merge.
+            if (tr.selection instanceof CellSelection) dropOwnWidth(tr, tr.selection.$anchorCell.pos);
             removeEmptyRows(tr, rect.tableStart);
+          }
+          return true;
+        },
+
+      splitTableCell:
+        () =>
+        ({ state, tr, dispatch }) => {
+          const rect = tableRect(state);
+          if (!rect || !splitCell(state)) return false;
+          if (dispatch) {
+            // splitCell adds its steps to the command's transaction (state.tr).
+            splitCell(state, () => {});
+            // Each cell the split makes is a copy of the split cell, width
+            // included, but none of them is as wide as it was.
+            const table = tr.doc.nodeAt(rect.tableStart - 1);
+            if (table) {
+              const map = TableMap.get(table);
+              for (const pos of map.cellsInRect(rect)) dropOwnWidth(tr, rect.tableStart + pos);
+            }
           }
           return true;
         },
@@ -442,7 +475,13 @@ export const TableCommands = Extension.create<Record<string, never>, TableComman
               for (let col = Math.max(left, cellLeft); col < Math.min(right, cellLeft + cell.attrs.colspan); col++) {
                 colwidth[col - cellLeft] = width ?? 0;
               }
-              tr.setNodeMarkup(tableStart + pos, null, { ...cell.attrs, colwidth: colwidth.some((w) => w > 0) ? colwidth : null });
+              // The column's width replaces a width of the cell's own, also
+              // when it is cleared, so the old one does not come back.
+              tr.setNodeMarkup(tableStart + pos, null, {
+                ...cell.attrs,
+                colwidth: colwidth.some((w) => w > 0) ? colwidth : null,
+                style: mergeStyle(cell.attrs.style, { width: null }, CELL_STYLE_RULES),
+              });
             }
           }
           return true;

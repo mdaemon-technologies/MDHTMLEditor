@@ -4,6 +4,7 @@
  */
 
 import { Extension } from '@tiptap/core';
+import { CSS_LINE_HEIGHT, matchesValue } from '../utils/cssValues';
 
 export interface LineHeightOptions {
   types: string[];
@@ -42,9 +43,14 @@ export const LineHeight = Extension.create<LineHeightOptions>({
         attributes: {
           lineHeight: {
             default: this.options.defaultLineHeight,
-            parseHTML: element => element.style.lineHeight || this.options.defaultLineHeight,
+            parseHTML: element => {
+              const value = element.style.lineHeight;
+              return value && CSS_LINE_HEIGHT.test(value) ? value : this.options.defaultLineHeight;
+            },
             renderHTML: attributes => {
-              if (!attributes.lineHeight || attributes.lineHeight === this.options.defaultLineHeight) {
+              // Checked on the way out too: a value set by a command has not
+              // been through parseHTML.
+              if (attributes.lineHeight === this.options.defaultLineHeight || !matchesValue(attributes.lineHeight, CSS_LINE_HEIGHT)) {
                 return {};
               }
 

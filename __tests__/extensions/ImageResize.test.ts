@@ -481,6 +481,43 @@ describe('Image resize dragging', () => {
     expect(editor.getContent()).toContain('width="320"');
   });
 
+  it('grows past its cell in the signature, where the column widens for it as in mail', () => {
+    make({}, `<div id="signature"><table><tbody><tr><td>${IMG}</td></tr></tbody></table></div>`);
+    jest.spyOn(wrapper().parentElement!, 'clientWidth', 'get').mockReturnValue(320);
+    drag('e', 500, 0);
+    expect(editor.getContent()).toContain('width="700"');
+  });
+
+  it('still stops at its cell in a table outside the signature', () => {
+    make({}, `<table><tbody><tr><td>${IMG}</td></tr></tbody></table>`);
+    jest.spyOn(wrapper().parentElement!, 'clientWidth', 'get').mockReturnValue(320);
+    drag('e', 500, 0);
+    expect(editor.getContent()).toContain('width="320"');
+  });
+
+  it('still stops at its paragraph directly in the signature', () => {
+    make({}, `<div id="signature"><p>${IMG}</p></div>`);
+    jest.spyOn(wrapper().parentElement!, 'clientWidth', 'get').mockReturnValue(320);
+    drag('e', 500, 0);
+    expect(editor.getContent()).toContain('width="320"');
+  });
+
+  it("isn't taken for a signature by an element of the page around the editor", () => {
+    const host = document.createElement('div');
+    host.id = 'signature';
+    host.innerHTML = '<table><tbody><tr><td></td></tr></tbody></table>';
+    document.body.appendChild(host);
+    host.querySelector('td')!.appendChild(container);
+    try {
+      make({}, `<table><tbody><tr><td>${IMG}</td></tr></tbody></table>`);
+      jest.spyOn(wrapper().parentElement!, 'clientWidth', 'get').mockReturnValue(320);
+      drag('e', 500, 0);
+      expect(editor.getContent()).toContain('width="320"');
+    } finally {
+      host.remove();
+    }
+  });
+
   it('does not grow wider than its paragraph when the image is inside a link', () => {
     make({}, `<p><a href="https://example.com/">${IMG}</a></p>`);
     // The node view's parent is the <a>, which has no width of its own.

@@ -762,7 +762,8 @@ export class Toolbar {
         return this.createColorPicker('forecolor', this.trans('Text color'), (color) => {
           this.tiptap?.chain().focus().setColor(color).run();
         }, () => {
-          this.tiptap?.chain().focus().unsetColor().run();
+          // The inline color, and the lines' and links' own color.
+          this.tiptap?.chain().focus().unsetColor().unsetBlockColor().unsetLinkColor().run();
         });
 
       case 'backcolor':

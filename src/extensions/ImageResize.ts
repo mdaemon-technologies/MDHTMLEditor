@@ -240,8 +240,9 @@ class ImageResizeView implements NodeView {
     const attrs = this.attrs;
     this.dom.classList.toggle('md-image-resizable', resizable);
 
-    // The editor's CSS caps images at max-width: 100% with height: auto, which
-    // would ignore the height attribute. An aspect ratio from the attributes
+    // The editor's CSS caps images at max-width: 100% with height: auto (except
+    // in a cell of the signature, where the column widens for the image, as in
+    // mail), which would ignore the height attribute. An aspect ratio from the attributes
     // keeps a stretched image stretched, and scales it without distortion
     // when the cap applies.
     const width = toPixels(attrs.width);
@@ -440,6 +441,12 @@ class ImageResizeView implements NodeView {
    * or a styled span the parent is an inline element with no width of its own.
    */
   private availableWidth(): number | undefined {
+    // In a cell of the signature the image isn't capped (see editor.scss): the
+    // column widens for it, as in mail, so a drag isn't stopped at the cell.
+    // Both must be in the editor's content, not elements of the page around it.
+    const cell = this.dom.closest('td, th');
+    const signature = cell?.closest('div[id="signature"]');
+    if (signature && this.editor.view.dom.contains(signature)) return undefined;
     const pos = this.getPos();
     const $pos = pos === undefined ? null : this.editor.state.doc.resolve(pos);
     const block = $pos && $pos.depth > 0 ? this.editor.view.nodeDOM($pos.before()) : null;

@@ -24,6 +24,9 @@ import {
   pastePlainText,
   clipboardHtmlText,
   LineHeight,
+  BlockStyle,
+  BLOCK_STYLE_RULES,
+  LinkStyle,
   TextDirection,
   CharacterMap,
   CHAR_MAP,
@@ -54,6 +57,7 @@ import {
   DEFAULT_TABLE_TOOLBAR,
 } from '../src';
 import type {
+  BlockStyleOptions,
   ObjectResizeEvent,
   ImageResizeHandle,
   ResizableImageOptions,
@@ -134,6 +138,17 @@ describe('Package Exports', () => {
     it('should export LineHeight extension', () => {
       expect(LineHeight).toBeDefined();
       expect(LineHeight.name).toBe('lineHeight');
+    });
+
+    it('should export the BlockStyle extension and its rules', () => {
+      expect(BlockStyle.name).toBe('blockStyle');
+      expect(BLOCK_STYLE_RULES.map(([property]) => property)).toEqual(['color', 'margin-top', 'margin-bottom']);
+      const options: Partial<BlockStyleOptions> = { types: ['paragraph'] };
+      expect(options.types).toEqual(['paragraph']);
+    });
+
+    it('should export the LinkStyle extension', () => {
+      expect(LinkStyle.name).toBe('linkStyle');
     });
 
     it('should export TextDirection extension', () => {

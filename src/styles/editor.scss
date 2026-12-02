@@ -20,6 +20,14 @@ $md-dark-border: #364049;
 $md-dark-text: #fff;
 $md-dark-hover: #2d3e50;
 
+// Selector suffix for a table cell without a visible border of its own: its
+// style names none of the border styles that draw a line. A `border: none`
+// or `border: 0` cell has none, so it still gets the editor's dashed outline.
+$md-no-own-border: '';
+@each $style in solid, dashed, dotted, double, groove, ridge, inset, outset {
+  $md-no-own-border: '#{$md-no-own-border}:not([style*="#{$style}"])';
+}
+
 // Editor container
 .md-editor {
   font-family: $md-font-family;
@@ -722,22 +730,145 @@ $md-dark-hover: #2d3e50;
     overflow-x: auto;
   }
 
-  table {
+  // The editor's look for a table (full width, collapsed borders, roomy
+  // left-aligned cells, shaded header cells) is for tables that don't state
+  // their own layout. A table written for email states it with cellpadding,
+  // cellspacing or border="0" (layout tables nested in a signature often set
+  // only that), and is drawn as a mail client draws it, from those
+  // attributes, so a signature or template looks the same here as in the sent
+  // message. Each rule reaches only the table's own cells, not a nested
+  // table's. In :where(), so that the rule below outranks it.
+  :where(table:not([cellpadding]):not([cellspacing])) {
     border-collapse: collapse;
     width: 100%;
     margin: 1em 0;
+  }
 
-    td, th {
-      border: 1px solid $md-border-color;
-      padding: 8px;
-      text-align: left;
-      // Holds the selection highlight and the resize handle below.
-      position: relative;
+  :where(table:not([cellpadding]):not([cellspacing]) > tbody > tr > td),
+  :where(table:not([cellpadding]):not([cellspacing]) > tbody > tr > th) {
+    padding: 8px;
+    text-align: left;
+  }
+
+  :where(table:not([cellpadding]):not([cellspacing]) > tbody > tr > th) {
+    background: #f5f5f5;
+    font-weight: bold;
+  }
+
+  // A table nested in a cell, or in the signature, is a layout table, and is
+  // drawn as in mail even when it states nothing: `revert` gives it the
+  // browser's own table style back.
+  :is(td, th, div[id="signature"]) table:not([cellpadding]):not([cellspacing]) {
+    border-collapse: revert;
+    width: revert;
+    margin: revert;
+
+    > tbody > tr > td,
+    > tbody > tr > th {
+      padding: revert;
+      text-align: revert;
+      background: revert;
+      font-weight: revert;
+    }
+  }
+
+  // A borderless table drawn as in mail (a layout table) has none of the
+  // editor's minimum widths either: a 1px divider column stays 1px. TipTap's
+  // table view writes them inline, on the table and on each column without a
+  // width, every time it lays the columns out (column resizing included), so
+  // they are overridden with !important. A table with a border keeps them,
+  // set by its attribute (the editor inserts one with border="1", also into a
+  // cell or the signature) or by its own style, so its empty columns can still
+  // be clicked into.
+  // (The cell or signature around a nested table is named outside :is(), so
+  // that it must be inside the editor: inside :is() it could be an element of
+  // the page around the editor.)
+  table[cellpadding]:not([border])#{$md-no-own-border},
+  table[cellspacing]:not([border])#{$md-no-own-border},
+  :is(td, th, div[id="signature"]) table:not([border])#{$md-no-own-border},
+  table[cellpadding][border="0"]#{$md-no-own-border},
+  table[cellspacing][border="0"]#{$md-no-own-border},
+  :is(td, th, div[id="signature"]) table[border="0"]#{$md-no-own-border} {
+    min-width: 0 !important;
+
+    > colgroup > col {
+      min-width: 0 !important;
+    }
+  }
+
+  // An image in a cell of the signature isn't capped to the cell's width:
+  // mail clients widen the column for it instead, so a photo stays its size.
+  // Elsewhere, an image directly in the signature included, the cap stays,
+  // as nothing widens for it: a wide image doesn't overflow the editor.
+  div[id="signature"] :is(td, th) {
+    img,
+    .md-image-resizable {
+      max-width: none;
+    }
+  }
+
+  // Solid gridlines where the table has a border; border="1" is what the
+  // editor inserts.
+  table[border]:not([border="0"]) > tbody > tr > td,
+  table[border]:not([border="0"]) > tbody > tr > th {
+    border-width: 1px;
+    border-style: solid;
+  }
+
+  // A table without a border shows none in mail. Here it gets a faint dashed
+  // outline, as in TinyMCE, so it can be seen and edited: the table is
+  // outlined, and each cell's right and bottom edges are drawn by ::before,
+  // so a seam between two cells is one line; when the cells are spaced apart
+  // (cellspacing above 0, borders not collapsed), each gets all four edges.
+  // Neither takes any room, so the layout is the mail client's. Its color is
+  // --md-table-aid-color, which the skins set, not a cell's own border color,
+  // which may be set (white, say) without drawing a border. Not over the
+  // table's or a cell's own visible border, and not in a read-only editor,
+  // which shows the content as it is sent.
+  //
+  // Known limit: an own border is recognized by its style alone, so a cell or
+  // table whose style names `solid` with a width of 0, or a border on one side
+  // only, gets no outline at all.
+  .md-editor:not(.md-editor-readonly) & {
+    table:not([border])#{$md-no-own-border},
+    table[border="0"]#{$md-no-own-border} {
+      outline-width: 1px;
+      outline-style: dashed;
+      outline-offset: -1px;
+      outline-color: var(--md-table-aid-color, #{$md-border-color});
     }
 
-    th {
-      background: #f5f5f5;
-      font-weight: bold;
+    table:not([border]) > tbody > tr > td#{$md-no-own-border}::before,
+    table:not([border]) > tbody > tr > th#{$md-no-own-border}::before,
+    table[border="0"] > tbody > tr > td#{$md-no-own-border}::before,
+    table[border="0"] > tbody > tr > th#{$md-no-own-border}::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      border-right-width: 1px;
+      border-right-style: dashed;
+      border-bottom-width: 1px;
+      border-bottom-style: dashed;
+      border-color: var(--md-table-aid-color, #{$md-border-color});
+    }
+
+    table:not([border])[cellspacing]:not([cellspacing="0"]):not([style*="collapse"]) > tbody > tr > td#{$md-no-own-border}::before,
+    table:not([border])[cellspacing]:not([cellspacing="0"]):not([style*="collapse"]) > tbody > tr > th#{$md-no-own-border}::before,
+    table[border="0"][cellspacing]:not([cellspacing="0"]):not([style*="collapse"]) > tbody > tr > td#{$md-no-own-border}::before,
+    table[border="0"][cellspacing]:not([cellspacing="0"]):not([style*="collapse"]) > tbody > tr > th#{$md-no-own-border}::before {
+      border-top-width: 1px;
+      border-top-style: dashed;
+      border-left-width: 1px;
+      border-left-style: dashed;
+    }
+  }
+
+  table {
+    td, th {
+      border-color: $md-border-color;
+      // Holds the selection highlight, the resize handle and the outline.
+      position: relative;
     }
 
     // Shown, not edited, in place: it is edited in Table properties.
@@ -1826,13 +1957,17 @@ $md-visualblocks-labels: (
     }
     
     table {
+      --md-table-aid-color: #{$md-dark-border};
+
       td, th {
         border-color: $md-dark-border;
       }
       
-      th {
-        background: $md-dark-toolbar-bg;
-      }
+    }
+
+    // Only the editor's own tables shade their header cells (see the base rule).
+    :where(table:not([cellpadding]):not([cellspacing]) > tbody > tr > th) {
+      background: $md-dark-toolbar-bg;
     }
   }
 
@@ -2144,13 +2279,17 @@ $md-visualblocks-labels: (
     }
 
     table {
+      --md-table-aid-color: var(--color-confab-gray-200, #e5e7eb);
+
       td, th {
         border-color: var(--color-confab-gray-200, #e5e7eb);
       }
 
-      th {
-        background: var(--color-confab-gray-50, #f9fafb);
-      }
+    }
+
+    // Only the editor's own tables shade their header cells (see the base rule).
+    :where(table:not([cellpadding]):not([cellspacing]) > tbody > tr > th) {
+      background: var(--color-confab-gray-50, #f9fafb);
     }
   }
 
@@ -2385,13 +2524,17 @@ $md-visualblocks-labels: (
     }
 
     table {
+      --md-table-aid-color: var(--color-dark-border, #333);
+
       td, th {
         border-color: var(--color-dark-border, #333);
       }
 
-      th {
-        background: var(--color-dark-bg-secondary, #1e1e1e);
-      }
+    }
+
+    // Only the editor's own tables shade their header cells (see the base rule).
+    :where(table:not([cellpadding]):not([cellspacing]) > tbody > tr > th) {
+      background: var(--color-dark-bg-secondary, #1e1e1e);
     }
   }
 
@@ -3059,7 +3202,7 @@ $md-visualblocks-labels: (
     color: $md-dark-text;
   }
 
-  .md-editor-body table th {
+  .md-editor-body :where(table:not([cellpadding]):not([cellspacing]) > tbody > tr > th) {
     background: $md-dark-toolbar-bg;
   }
 }

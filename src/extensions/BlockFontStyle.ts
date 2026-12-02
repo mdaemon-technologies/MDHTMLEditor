@@ -32,6 +32,7 @@
 
 import { Extension } from '@tiptap/core';
 import type { CommandProps } from '@tiptap/core';
+import { CSS_FONT_FAMILY, CSS_FONT_SIZE, fontFamilyCss, matchesValue } from '../utils/cssValues';
 
 declare module '@tiptap/core' {
   interface Commands<ReturnType> {
@@ -109,15 +110,20 @@ export const BlockFontStyle = Extension.create<BlockFontStyleOptions>({
           // FontFamily mark's `fontFamily` attribute on textStyle.
           blockFontFamily: {
             default: this.options.defaultFontFamily,
-            parseHTML: element =>
-              element.style.fontFamily?.replace(/['"]+/g, '') || this.options.defaultFontFamily,
+            parseHTML: element => {
+              const family = element.style.fontFamily?.replace(/['"]+/g, '');
+              return family && CSS_FONT_FAMILY.test(family) ? family : this.options.defaultFontFamily;
+            },
             renderHTML: attributes => {
-              if (!attributes.blockFontFamily) {
+              // Checked on the way out too: a value set by a command, or in
+              // the document JSON, has not been through parseHTML.
+              if (!matchesValue(attributes.blockFontFamily, CSS_FONT_FAMILY)) {
                 return {};
               }
 
+              // Kept without quotes; a name that needs them gets them back.
               return {
-                style: `font-family: ${attributes.blockFontFamily}`,
+                style: `font-family: ${fontFamilyCss(attributes.blockFontFamily)}`,
               };
             },
           },
@@ -130,10 +136,14 @@ export const BlockFontStyle = Extension.create<BlockFontStyleOptions>({
           // mark's `fontSize` attribute on textStyle.
           blockFontSize: {
             default: this.options.defaultFontSize,
-            parseHTML: element =>
-              element.style.fontSize?.replace(/['"]+/g, '') || this.options.defaultFontSize,
+            parseHTML: element => {
+              const size = element.style.fontSize?.replace(/['"]+/g, '');
+              return size && CSS_FONT_SIZE.test(size) ? size : this.options.defaultFontSize;
+            },
             renderHTML: attributes => {
-              if (!attributes.blockFontSize) {
+              // Checked on the way out too: a value set by a command has not
+              // been through parseHTML.
+              if (!matchesValue(attributes.blockFontSize, CSS_FONT_SIZE)) {
                 return {};
               }
 

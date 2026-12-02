@@ -13,6 +13,7 @@
 
 import { Extension } from '@tiptap/core';
 import '@tiptap/extension-text-style';
+import { CSS_FONT_SIZE, matchesValue } from '../utils/cssValues';
 
 export interface FontSizeOptions {
   types: string[];
@@ -49,9 +50,14 @@ export const FontSize = Extension.create<FontSizeOptions>({
         attributes: {
           fontSize: {
             default: null,
-            parseHTML: element => element.style.fontSize?.replace(/['"]+/g, ''),
+            parseHTML: element => {
+              const size = element.style.fontSize?.replace(/['"]+/g, '');
+              return size && CSS_FONT_SIZE.test(size) ? size : null;
+            },
             renderHTML: attributes => {
-              if (!attributes.fontSize) {
+              // Checked on the way out too: a value set by a command has not
+              // been through parseHTML.
+              if (!matchesValue(attributes.fontSize, CSS_FONT_SIZE)) {
                 return {};
               }
 

@@ -208,6 +208,28 @@ describe('Table commands', () => {
       editor.execCommand('mceTableSplitCells');
       expect(grid(editor)[0]).toHaveLength(2);
     });
+
+    it("does not give the cells a split makes the split cell's width", () => {
+      create({}, '<table><tbody><tr><td colspan="2" width="600" style="background-color: red">ab</td></tr><tr><td>c</td><td>d</td></tr></tbody></table>');
+      cursorIn(editor, 0, 0);
+      editor.execCommand('mceTableSplitCells');
+      const firstRow = Array.from(tableEl(editor)!.querySelector('tr')!.children) as HTMLElement[];
+      expect(firstRow).toHaveLength(2);
+      for (const cell of firstRow) {
+        expect(cell.style.width).toBe('');
+        expect(cell.style.backgroundColor).toBe('red');
+      }
+    });
+
+    it("does not give a merged cell the width of the first cell merged", () => {
+      create({}, '<table><tbody><tr><td width="20" style="background-color: red">a</td><td>b</td></tr></tbody></table>');
+      selectCells(editor, 0, 0, 0, 1);
+      editor.execCommand('mceTableMergeCells');
+      const cell = tableEl(editor)!.querySelector('td')!;
+      expect(cell.getAttribute('colspan')).toBe('2');
+      expect(cell.style.width).toBe('');
+      expect(cell.style.backgroundColor).toBe('red');
+    });
   });
 
   describe('cut, copy and paste', () => {
@@ -336,6 +358,15 @@ describe('Table commands', () => {
         expect(cell.style.backgroundColor).toBe('red');
         expect(cell.style.borderStyle).toBe('dashed');
       });
+    });
+
+    it("sets a cell's padding but not a width of its own", () => {
+      create({}, '<table><tbody><tr><td>a</td></tr></tbody></table>');
+      cursorIn(editor, 0, 0);
+      editor.execCommand('mceTableApplyCellStyle', false, { 'padding-top': '4px', width: '10px' });
+      const cell = tableEl(editor)!.querySelector('td')!;
+      expect(cell.style.paddingTop).toBe('4px');
+      expect(cell.style.width).toBe('');
     });
 
     it('removes a style given an empty value', () => {

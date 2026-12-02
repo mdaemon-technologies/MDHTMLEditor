@@ -1,4 +1,6 @@
 import { CONTENT_BEARING, hasVisibleText } from './fillEmptyBlocks';
+import { fontTagsToSpans } from './fontTagsToSpans';
+import { padShortRows } from './padShortRows';
 import { isMarkedQuote, normalizeQuoteMarkerClass } from './markedQuote';
 
 /**
@@ -117,6 +119,158 @@ function hasInheritedStyle(el: Element): boolean {
   return !!style && INHERITED_PROPERTIES.some((property) => style.getPropertyValue(property) !== '');
 }
 
+/**
+ * The text properties a line in a signature or table cell takes from the
+ * elements around it. Each one is kept on the line by a node or mark: the
+ * block font, size, color and line height, and the bold and italic marks.
+ */
+const LINE_TEXT_PROPERTIES = ['font-family', 'font-size', 'font-weight', 'font-style', 'color', 'line-height'];
+
+/** The containers whose lines take their text style from the elements around them. */
+const LINE_SCOPES = 'div[id="signature"], td, th';
+
+/** The elements in a scope that are a line of text. */
+const LINE = 'p, div, h1, h2, h3, h4, h5, h6';
+
+/** True when `el` sets one of the LINE_TEXT_PROPERTIES. */
+function setsTextStyle(el: Element): boolean {
+  const style = (el as HTMLElement).style;
+  return !!style && LINE_TEXT_PROPERTIES.some((property) => style.getPropertyValue(property) !== '');
+}
+
+/**
+ * True when there is text style for the lines of `scope` to take: on the
+ * scope, on an element around it, or on an element inside it (a list, quote
+ * or `<span>` around lines).
+ */
+function hasTextStyleFor(scope: Element): boolean {
+  for (let node: Element | null = scope; node; node = node.parentElement) {
+    if (setsTextStyle(node)) return true;
+  }
+  return Array.from(scope.querySelectorAll('[style]')).some(setsTextStyle);
+}
+
+/** CSS's absolute size keywords, in px. */
+const SIZE_KEYWORDS: Record<string, number> = {
+  'xx-small': 9,
+  'x-small': 10,
+  small: 13,
+  medium: 16,
+  large: 18,
+  'x-large': 24,
+  'xx-large': 32,
+  'xxx-large': 48,
+};
+/**
+ * A length that means the same wherever it is: an absolute one, or one
+ * relative to the root or the viewport rather than to the element around it.
+ */
+const ABSOLUTE_LENGTH = /^(\d+(?:\.\d+)?)(px|pt|pc|in|cm|mm|rem|vw|vh)$/;
+/** A length relative to the font size of the element around it. */
+const RELATIVE_LENGTH = /^(\d+(?:\.\d+)?)(em|%)$/;
+/** A line height that inherits as written: `normal`, a number, or an ABSOLUTE_LENGTH. */
+const INHERITED_AS_WRITTEN = /^(normal|\d+(\.\d+)?|\d+(\.\d+)?(px|pt|pc|in|cm|mm|rem|vw|vh))$/;
+
+/** `n` of `unit`, with at most three decimals. */
+function length(n: number, unit: string): string {
+  return `${Number(n.toFixed(3))}${unit}`;
+}
+
+/**
+ * The font size `el` has, as an absolute value, or '' when it cannot be
+ * worked out. A relative size (`80%`, `1.5em`) is applied to the size of the
+ * element around it, as in CSS: the elements in between keep no font size in
+ * the editor, so a relative value copied onto a line would be applied to the
+ * editor's default instead. `smaller`, `larger`, `calc()` and a relative size
+ * with nothing absolute above it give ''.
+ */
+function absoluteFontSize(el: Element | null): string {
+  let factor = 1;
+  for (let node = el; node; node = node.parentElement) {
+    const value = (node as HTMLElement).style?.getPropertyValue('font-size').trim();
+    if (!value) continue;
+    const absolute = ABSOLUTE_LENGTH.exec(value);
+    if (absolute) return factor === 1 ? value : length(Number(absolute[1]) * factor, absolute[2]);
+    if (value in SIZE_KEYWORDS) return factor === 1 ? value : length(SIZE_KEYWORDS[value] * factor, 'px');
+    const relative = RELATIVE_LENGTH.exec(value);
+    if (!relative) return '';
+    factor *= relative[2] === '%' ? Number(relative[1]) / 100 : Number(relative[1]);
+  }
+  return '';
+}
+
+/**
+ * The line height `el` sets, in a form that inherits unchanged, or ''. A
+ * percentage or `em` is a length worked out from `el`'s own font size, so it
+ * is turned into that length.
+ */
+function inheritableLineHeight(el: Element, value: string): string {
+  if (INHERITED_AS_WRITTEN.test(value)) return value;
+  const relative = RELATIVE_LENGTH.exec(value);
+  if (!relative) return '';
+  const size = absoluteFontSize(el);
+  const base = ABSOLUTE_LENGTH.exec(size);
+  const [n, unit] = base ? [Number(base[1]), base[2]] : size in SIZE_KEYWORDS ? [SIZE_KEYWORDS[size], 'px'] : [0, ''];
+  if (!unit) return '';
+  return length(n * (relative[2] === '%' ? Number(relative[1]) / 100 : Number(relative[1])), unit);
+}
+
+/**
+ * Give `line` each of the LINE_TEXT_PROPERTIES it does not set, from the
+ * nearest element around it that does: the cell, row, table, signature, or a
+ * quote or list around them. This is CSS inheritance worked out from the
+ * inline styles, so the line renders as it did, and it never overrides the
+ * line's own value. A value that cannot be worked out is left to the default.
+ */
+function takeInheritedStyle(line: HTMLElement): void {
+  // The line's own relative size is worked out too, for the same reason.
+  if (RELATIVE_LENGTH.test(line.style.getPropertyValue('font-size').trim())) {
+    const size = absoluteFontSize(line);
+    if (size) line.style.setProperty('font-size', size);
+  }
+  for (const property of LINE_TEXT_PROPERTIES) {
+    if (line.style.getPropertyValue(property)) continue;
+    for (let el = line.parentElement; el; el = el.parentElement) {
+      const value = el.style?.getPropertyValue(property).trim();
+      if (!value) continue;
+      const inherited =
+        property === 'font-size' ? absoluteFontSize(el)
+        : property === 'line-height' ? inheritableLineHeight(el, value)
+        : value;
+      if (inherited) line.style.setProperty(property, inherited);
+      break;
+    }
+  }
+}
+
+/**
+ * `scope` and the list items and quotes in it whose nearest scope is this one:
+ * the elements whose text sitting directly in them is put in a line, so that it
+ * can take the scope's text style.
+ */
+function lineContainersOf(scope: Element, markerClass: string | null): Element[] {
+  const nested = Array.from(scope.querySelectorAll('li, blockquote, div')).filter(
+    (el) => (el.matches('li, blockquote') || isQuoteContainer(el, markerClass)) && el.closest(LINE_SCOPES) === scope
+  );
+  return [scope, ...nested];
+}
+
+/**
+ * The lines of `scope` that take its text style: every line inside it, at any
+ * depth (in a list, a quote, or a `<span>` around lines), whose nearest scope
+ * is this one and which holds no other block. A line of a nested table, or of
+ * a signature in a cell, is its own scope's.
+ */
+function linesOf(scope: Element, markerClass: string | null): HTMLElement[] {
+  return (Array.from(scope.querySelectorAll(LINE)) as HTMLElement[]).filter(
+    (el) =>
+      !el.matches(PROTECTED) &&
+      !isQuoteContainer(el, markerClass) &&
+      el.closest(LINE_SCOPES) === scope &&
+      !el.querySelector(BLOCK_LEVEL)
+  );
+}
+
 /** Elements that never render as text: wrapping them in a line would add a blank line. */
 const NOT_RENDERED = 'style, script, template, meta, link, title';
 
@@ -188,6 +342,10 @@ function wrapInlineRuns(container: Element): void {
  * `quoteMarkerClass` is the editor's `quote_marker_class`: a div with exactly
  * that class is a marked quote and is kept.
  *
+ * The same pass first turns each obsolete `<font>` into a styled `<span>` (see
+ * fontTagsToSpans), so its face, size and color are kept, and gives each short
+ * table row the cells it lacks (see padShortRows).
+ *
  * Runs at import time only, from `HTMLEditor.formatInput()`, so it applies to
  * `setContent()` and `insertContent()` alike. Idempotent, and a fixpoint over
  * nesting: unwrapping the outer of two nested wrappers exposes the inner one,
@@ -199,6 +357,12 @@ export function flattenWrapperBlocks(html: string, quoteMarkerClass?: string | n
   const markerClass = normalizeQuoteMarkerClass(quoteMarkerClass);
 
   const doc = new DOMParser().parseFromString(html, 'text/html');
+
+  // Here rather than in passes of their own, to save parsing the content again.
+  fontTagsToSpans(doc.body);
+  // Before the lines take their text style below, so the cells added to a
+  // short row take the table's like any other.
+  padShortRows(doc.body);
 
   // Bounded so a pathological document cannot spin: each pass removes at least
   // one level of nesting, and real content is nowhere near this deep.
@@ -228,6 +392,17 @@ export function flattenWrapperBlocks(html: string, quoteMarkerClass?: string | n
     if (!hasInheritedStyle(quote)) continue;
     wrapInlineRuns(quote);
     for (const child of Array.from(quote.children)) inheritStyle(quote, child);
+  }
+
+  // Each line of a signature or table cell carries its own font (the block
+  // font on every line), so one set on the signature, the table or the cell
+  // would be overridden by the editor's default. The lines take it instead.
+  // Text directly in the container is wrapped first, so it has a line to take
+  // it. Containers with no text style around them are left as they are.
+  for (const scope of Array.from(doc.body.querySelectorAll(LINE_SCOPES))) {
+    if (!hasTextStyleFor(scope)) continue;
+    for (const container of lineContainersOf(scope, markerClass)) wrapInlineRuns(container);
+    for (const line of linesOf(scope, markerClass)) takeInheritedStyle(line);
   }
 
   return doc.body.innerHTML;

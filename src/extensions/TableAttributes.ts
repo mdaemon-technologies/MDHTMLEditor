@@ -32,6 +32,7 @@ import {
   CSS_COLOR,
   CSS_LENGTH,
   CSS_LENGTH_OR_PERCENT,
+  legacyColor,
   pickStyle,
   sanitizeStyle,
   styleProperty,
@@ -57,6 +58,8 @@ export const TABLE_STYLE_RULES: StyleRules = [
   ['float', /^(left|right|none)$/],
   ['margin-left', MARGIN],
   ['margin-right', MARGIN],
+  ['margin-top', MARGIN],
+  ['margin-bottom', MARGIN],
   ...BOX_RULES,
 ];
 
@@ -81,16 +84,32 @@ const SIDE_BORDER_RULES: StyleRules = (['top', 'right', 'bottom', 'left'] as con
     ] as const
 );
 
+/** Each side's padding. */
+const PADDING_RULES: StyleRules = (['top', 'right', 'bottom', 'left'] as const).map(
+  (side) => [`padding-${side}`, CSS_LENGTH] as const
+);
+
 /**
- * The style a cell may keep. Its width is the column width TipTap already
- * keeps, and its text-align is TipTap's `align` attribute.
+ * The style a cell may keep. Its text-align is TipTap's `align` attribute.
+ *
+ * Its own width is kept here rather than as TipTap's column width (`colwidth`):
+ * TipTap draws a column no narrower than its minimum cell width (25px) and
+ * reads column widths from the first row only, so a 1px divider cell, or a
+ * width set on a later row, would be lost. Once the column has a width of its
+ * own (resized, or set in the Cell dialog), that width wins and the cell's is
+ * not written (see cellStyleAttribute).
  */
 export const CELL_STYLE_RULES: StyleRules = [
+  ['width', CSS_LENGTH_OR_PERCENT],
   ['height', CSS_LENGTH_OR_PERCENT],
   ['vertical-align', VERTICAL_ALIGN],
   ...BOX_RULES,
   ...SIDE_BORDER_RULES,
+  ...PADDING_RULES,
 ];
+
+/** CELL_STYLE_RULES without the width, for a cell whose column has a width of its own. */
+const CELL_RULES_WITHOUT_WIDTH: StyleRules = CELL_STYLE_RULES.filter(([property]) => property !== 'width');
 
 const SCOPE = /^(row|col|rowgroup|colgroup)$/;
 
@@ -100,10 +119,12 @@ const SMALL_NUMBER = /^\s*(\d{1,3})(px)?\s*$/i;
 
 /**
  * A border, cellpadding or cellspacing value as the plain number it is
- * written as (`2` or `2px` gives `'2'`), or null for anything else.
+ * written as (`2` or `2px` gives `'2'`, `00` gives `'0'`), or null for
+ * anything else.
  */
 export function smallNumber(value: unknown): string | null {
-  return SMALL_NUMBER.exec(String(value ?? ''))?.[1] ?? null;
+  const digits = SMALL_NUMBER.exec(String(value ?? ''))?.[1];
+  return digits === undefined ? null : String(Number(digits));
 }
 
 /** A legacy size attribute (`600`, `600px`, `100%`) as a CSS length, or ''. */
@@ -111,12 +132,6 @@ function legacyLength(value: string | null): string {
   const match = /^\s*(\d+(\.\d+)?)\s*(px|%)?\s*$/i.exec(value ?? '');
   if (!match) return '';
   return match[3] === '%' ? `${match[1]}%` : `${match[1]}px`;
-}
-
-/** A legacy color attribute as CSS: browsers read a bare hex value (`ffcc00`) as `#ffcc00`. */
-function legacyColor(value: string | null): string {
-  const trimmed = value?.trim() ?? '';
-  return /^([0-9a-f]{3}|[0-9a-f]{6})$/i.test(trimmed) ? `#${trimmed}` : trimmed;
 }
 
 /**
@@ -132,8 +147,10 @@ function styleOf(element: HTMLElement, rules: StyleRules): string | null {
   fill('background-color', legacyColor(element.getAttribute('bgcolor')));
   fill('vertical-align', element.getAttribute('valign')?.trim().toLowerCase() ?? '');
   fill('height', legacyLength(element.getAttribute('height')));
-  if (element.tagName === 'TABLE') {
+  if (element.tagName === 'TABLE' || element.tagName === 'TD' || element.tagName === 'TH') {
     fill('width', legacyLength(element.getAttribute('width')));
+  }
+  if (element.tagName === 'TABLE') {
     const align = element.getAttribute('align')?.trim().toLowerCase();
     if (align === 'center') {
       fill('margin-left', 'auto');
@@ -163,7 +180,12 @@ function styleAttribute(rules: StyleRules): Attribute {
 function numberAttribute(name: string): Attribute {
   return {
     default: null,
-    parseHTML: (element: HTMLElement) => smallNumber(element.getAttribute(name)),
+    parseHTML: (element: HTMLElement) => {
+      const value = element.getAttribute(name);
+      // A border attribute without a value is drawn as border="1".
+      if (name === 'border' && value !== null && value.trim() === '') return '1';
+      return smallNumber(value);
+    },
     renderHTML: (attributes: Record<string, unknown>) => {
       const value = smallNumber(attributes[name]);
       return value ? { [name]: value } : {};
@@ -178,18 +200,39 @@ function captionOf(table: HTMLElement): string | null {
   return text || null;
 }
 
-/** The table's own style joined with the width TipTap computes from its columns. */
+/**
+ * The table's own style joined with the width TipTap computes from its
+ * columns, when every column has a width. Not the min-width TipTap computes
+ * otherwise: it counts its minimum column width (25px) for each column without
+ * a width, which is only there to keep an empty column clickable while
+ * editing, and in the saved HTML it widened narrow columns.
+ */
 function tableStyle(node: PMNode, cellMinWidth: number): string {
-  const { tableWidth, tableMinWidth } = createColGroup(node, cellMinWidth);
+  const { tableWidth } = createColGroup(node, cellMinWidth);
   const own = sanitizeStyle(node.attrs.style, TABLE_STYLE_RULES) ?? '';
-  const sizing = /(^|;)\s*width\s*:/.test(own)
-    ? ''
-    : tableWidth
-      ? `width: ${tableWidth}`
-      : tableMinWidth
-        ? `min-width: ${tableMinWidth}`
-        : '';
+  const sizing = !/(^|;)\s*width\s*:/.test(own) && tableWidth ? `width: ${tableWidth}` : '';
   return [sizing, own].filter(Boolean).join('; ');
+}
+
+/**
+ * The table's colgroup as it is saved: each column's own width, as set, and a
+ * bare <col> for a column without one. Not TipTap's colgroup, which gives a
+ * column without a width a minimum of 25px (see tableStyle) and widens a
+ * narrower one to 25px: in the sent message, either made a 1px divider column
+ * 25px wide.
+ */
+function savedColgroup(node: PMNode): DOMOutputSpec | null {
+  const row = node.firstChild;
+  if (!row) return null;
+  const cols: DOMOutputSpec[] = [];
+  row.forEach((cell) => {
+    const colwidth: unknown[] = Array.isArray(cell.attrs.colwidth) ? cell.attrs.colwidth : [];
+    for (let i = 0; i < (cell.attrs.colspan ?? 1); i += 1) {
+      const width = colwidth[i];
+      cols.push(typeof width === 'number' && width > 0 ? ['col', { style: `width: ${width}px` }] : ['col', {}]);
+    }
+  });
+  return ['colgroup', {}, ...cols];
 }
 
 const NUMBER_ATTRIBUTES = ['border', 'cellpadding', 'cellspacing'] as const;
@@ -213,11 +256,40 @@ export class StyledTableView extends TableView {
     return true;
   }
 
+  /**
+   * Show each column as it is set and saved (see savedColgroup), after
+   * updateColumns. It widens a width under the minimum cell width to the
+   * minimum, and when a column's width changes it leaves the other declaration
+   * behind: a min-width beside a new width, or a width once it is cleared.
+   * Dragging a column never goes below the minimum; a narrower width comes
+   * with the content or from Cell properties, such as a 1px divider column.
+   * (The table's own width updateColumns already sums from the set widths.)
+   */
+  private showExactColumnWidths(): void {
+    const row = this.node.firstChild;
+    if (!row) return;
+    let col = this.colgroup.firstElementChild as HTMLElement | null;
+    row.forEach((cell) => {
+      const colwidth: unknown[] = Array.isArray(cell.attrs.colwidth) ? cell.attrs.colwidth : [];
+      for (let i = 0; i < (cell.attrs.colspan ?? 1) && col; i += 1) {
+        const width = colwidth[i];
+        if (typeof width === 'number' && width > 0) {
+          if (width < this.cellMinWidth) col.style.width = `${width}px`;
+          col.style.minWidth = '';
+        } else {
+          col.style.width = '';
+        }
+        col = col.nextElementSibling as HTMLElement | null;
+      }
+    });
+  }
+
   private applyAttributes(): void {
     const { attrs } = this.node;
     const style = sanitizeStyle(attrs.style, TABLE_STYLE_RULES) ?? '';
     this.table.style.cssText = style;
     updateColumns(this.node, this.colgroup, this.table, this.cellMinWidth);
+    this.showExactColumnWidths();
     // updateColumns clears the width when the style sets one (it only sizes
     // tables without one), so put it back for the editor to show.
     const width = styleProperty(style, 'width', this.table.ownerDocument);
@@ -232,7 +304,11 @@ export class StyledTableView extends TableView {
         this.captionEl = document.createElement('caption');
         this.captionEl.setAttribute('contenteditable', 'false');
         this.captionEl.className = 'md-table-caption';
-        this.table.insertBefore(this.captionEl, this.table.firstChild);
+        // After the colgroup, not first: column resizing takes the table's
+        // first child for its colgroup. A caption is drawn above the table
+        // wherever it sits among the table's children; the saved HTML still
+        // writes it first (renderHTML).
+        this.colgroup.after(this.captionEl);
       }
       this.captionEl.textContent = String(attrs.caption);
     } else if (this.captionEl) {
@@ -342,7 +418,7 @@ export const StyledTable = Table.extend<StyledTableOptions>({
   },
 
   renderHTML({ node, HTMLAttributes }) {
-    const { colgroup } = createColGroup(node, this.options.cellMinWidth);
+    const colgroup = savedColgroup(node);
     const style = tableStyle(node, this.options.cellMinWidth);
     const attrs = mergeAttributes(this.options.HTMLAttributes, HTMLAttributes, style ? { style } : {});
     const children: DOMOutputSpec[] = [];
@@ -420,10 +496,27 @@ export const StyledTableRow = TableRow.extend({
   },
 });
 
+/** True when every column a cell spans has a width (`colwidth` holds no 0). */
+function hasColumnWidth(colwidth: unknown): boolean {
+  return Array.isArray(colwidth) && colwidth.length > 0 && colwidth.every((width) => width > 0);
+}
+
+/** A cell's style, without its own width once its columns have a width (`colwidth`). */
+function cellStyleAttribute(): Attribute {
+  return {
+    ...styleAttribute(CELL_STYLE_RULES),
+    renderHTML: (attributes: Record<string, unknown>) => {
+      const rules = hasColumnWidth(attributes.colwidth) ? CELL_RULES_WITHOUT_WIDTH : CELL_STYLE_RULES;
+      const style = sanitizeStyle(attributes.style, rules);
+      return style ? { style } : {};
+    },
+  };
+}
+
 /** The attributes a data or header cell adds to TipTap's. */
 function cellAttributes(): Record<string, Attribute> {
   return {
-    style: styleAttribute(CELL_STYLE_RULES),
+    style: cellStyleAttribute(),
     scope: {
       default: null,
       parseHTML: (element: HTMLElement) => {

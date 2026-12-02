@@ -381,6 +381,22 @@ Inherited style on a dissolved wrapper (`font-family`, `font-size`, `font-weight
 
 Blocks that own their nesting are never dissolved: a `<blockquote>`, `<li>` or table cell holding blocks is a real node in the schema, the signature container (`<div id="signature">`) is left intact, and so is the quoted original of a reply (a `<div>` whose class is exactly the marker; see [Quoted original of a reply](#quoted-original-of-a-reply)). A genuinely empty `<div></div>` is a blank line the author typed, not a wrapper, and is preserved.
 
+**Lines in a signature or table cell take the text style around them.** Every line carries its font and size inline (see [Font Family & Size](#font-family--size)), so a font set on the signature container, a table or a cell would otherwise lose to the editor's default on every line. On import, each line inside a `<div id="signature">`, `<td>` or `<th>` takes the `font-family`, `font-size`, `font-weight`, `font-style`, `color` and `line-height` it would inherit from the nearest element around it that sets one. A line's own value always wins, and text sitting directly in the container, or in a list item or quote in it, is put in a line first. This reaches every line in the container, including one in a list, a quote or a `<font>` around several lines, and a line of a nested table takes its own cell's style first. A relative size is worked out from the absolute size around it (`80%` in a `10pt` table gives `8pt`, and `50%` in a `1rem` table `0.5rem`), including a line's own, and so is a line height in `%` or `em`; a value that can't be worked out, such as `smaller`, is left to the default. A list, quote or `<span>` with text style inside the container passes it on too, also when the container has no style of its own. Where nothing sets a property, the line gets the default as before, so a signature without a font of its own is unchanged:
+
+```html
+<!-- imported, with fontName 'tahoma' and fontSize '10pt' -->
+<div id="signature" style="font-family: Arial">Jane Doe<br>Example Corp</div>
+
+<!-- each line takes the signature's font, and the default size -->
+<div id="signature"><div style="font-family: Arial; font-size: 10pt;">Jane Doe<br>Example Corp</div></div>
+```
+
+This applies to `setContent()` and `insertContent()`, not to pasted HTML.
+
+### Font elements
+
+The obsolete `<font face size color>` element, which mail clients and older editors still write, becomes a `<span>` with the same font, size and color, as in TinyMCE. `face` is the font family, `color` the text color, and `size` the matching CSS keyword: `1` is `x-small`, `3` is `medium` and `7` is `xxx-large`. `size` is read as browsers read it: `+n` and `-n` are relative to 3, the result is clamped to 1 to 7, and anything after the digits is ignored (`10` is `xxx-large`, `2px` is `small`). A property the element sets in its own `style` wins over the attribute. A `<font>` around whole lines puts its font on each of them. Like the line styles above, this applies to `setContent()` and `insertContent()`; a pasted `<font>` is converted only inside a table pasted from Excel (see [Pasting from Excel](#pasting-from-excel)).
+
 ### Placeholder links
 
 An `<a href="">` — a link whose target the author has not filled in yet, or that an upstream sanitizer has blanked — is preserved as a link on import, matching TinyMCE and CKEditor. URI validation is otherwise unchanged: a `javascript:` or `data:` target is still rejected and its anchor unwrapped to plain text (see [Link addresses](#link-addresses)).
@@ -694,6 +710,8 @@ When editing an existing link, all fields are pre-populated from the current lin
 
 **Clicking a link** in the editor places the caret; it does not open the link.
 
+**Link style:** a link keeps its `color`, `font-family`, `font-size` and `text-decoration: none`, with values checked; other properties are dropped. `text-decoration: none` has to be on the link itself, as a style inside a link cannot remove its underline. A link's weight, slant, underline and strikethrough become the bold, italic, underline and strikethrough marks, so the toolbar turns them on and off. Changing a link's URL or title in the dialog keeps its style; retyping its text inserts a new, plain link. **Remove color** in the text color picker removes a link's own color from the selected text too (the exported `LinkStyle` extension's `unsetLinkColor` command).
+
 **URL normalization:** a URL entered without a scheme that looks like a bare domain (e.g. `www.example.com` or `example.com/path`) is saved with `http://` prepended, so it resolves as an external link instead of a broken relative path. So is a host with a dot, or `localhost`, followed by a port and then a path or nothing (`example.com:8080/page`, `127.0.0.1:3000`, `localhost:3000`), which would otherwise read as a scheme. An application's own scheme is left as typed: `example.dms:1|ABC` has more than a port after the colon, and `x-example-app:12345` has no dot. A dotted scheme followed by digits alone, such as `example.dms:12345`, can't be told from a host and port, so typed in a dialog it gets `http://`; load it with `setContent()` or the Source view instead. Saving a link without changing its URL keeps the address it had, as is. Control characters (a pasted tab, say) are removed from a typed URL. URLs that already carry a scheme (`https:`, `mailto:`, `tel:`, `ftp:`, …), anchors (`#section`), absolute/relative paths (`/`, `./`, `../`), and protocol-relative URLs (`//host`) are left exactly as typed.
 
 ### Link addresses
@@ -766,7 +784,7 @@ A size without a unit is pixels. Only the fields you change are applied, so open
 | `mceTableToggleCaption` | - | Add a caption (the word "Caption", to edit in Table properties) or remove it |
 | `mceTableRowType` | `{ type: 'header' \| 'body' }` | Make the selected rows header or body rows (`'footer'` is not supported) |
 | `mceTableColType` / `mceTableCellType` | `{ type: 'th' \| 'td' }` | Make the cells of the selected columns / the selected cells header or data cells |
-| `mceTableApplyCellStyle` | `{ 'background-color'?, 'border-color'?, 'border-style'?, 'border-width'?, 'vertical-align'?, height? }` | Style the selected cells; an empty value removes a property. Each side's border (`'border-top-width'` and so on) can be set too. camelCase names (`backgroundColor`) work too; other properties are ignored, and with none left the command does nothing |
+| `mceTableApplyCellStyle` | `{ 'background-color'?, 'border-color'?, 'border-style'?, 'border-width'?, 'vertical-align'?, height? }` | Style the selected cells; an empty value removes a property. Each side's border (`'border-top-width'` and so on) and padding (`'padding-top'` and so on) can be set too. camelCase names (`backgroundColor`) work too; other properties, `width` among them (a cell's width is its column's, set in Cell properties), are ignored, and with none left the command does nothing |
 
 `queryCommandValue('mceTableRowType' | 'mceTableColType' | 'mceTableCellType')` reads the types back. Table commands do nothing, and return `false`, in a read-only editor. They fire `tablemodified`, and those that create rows or cells fire `newrow` and `newcell` first (see [Events](#events)).
 
@@ -774,11 +792,15 @@ A size without a unit is pixels. Only the fields you change are applied, so open
 
 The editor's content is part of the host page, not an iframe as in TinyMCE, so a table's attributes are not passed through whole. A table keeps its `border`, `cellpadding` and `cellspacing` (as plain numbers) and its caption (as plain text), and each part keeps only these style properties, with values checked (no `url()`, `calc()`, `var()`, negative length or CSS-wide keyword):
 
-- **Table** — `width`, `height`, `border-collapse`, `float`, `margin-left`, `margin-right`, `background-color`, `border-width`, `border-style`, `border-color`
+- **Table** — `width`, `height`, `border-collapse`, `float`, `margin-left`, `margin-right`, `margin-top`, `margin-bottom`, `background-color`, `border-width`, `border-style`, `border-color`
 - **Row** — `height`, `text-align`, `vertical-align`, `background-color`, `border-width`, `border-style`, `border-color`
-- **Cell** — `height`, `vertical-align`, `background-color`, `border-width`, `border-style`, `border-color`, each side's border (`border-top-width`, `border-left-style` and so on, for a cell whose sides differ), plus `text-align`, `scope`, `colspan`, `rowspan` and the column width
+- **Cell** — `width`, `height`, `vertical-align`, `background-color`, `border-width`, `border-style`, `border-color`, each side's border (`border-top-width`, `border-left-style` and so on, for a cell whose sides differ), each side's padding (`padding-top` and so on), plus `text-align`, `scope`, `colspan`, `rowspan` and the column width
 
-The legacy `bgcolor`, `valign`, `width`, `height` and `align` attributes common in email are read into the same style. Everything else — `class`, `id`, `data-*`, other properties — is dropped. This is also what keeps cell shading and borders pasted from Word and Excel.
+The legacy `bgcolor`, `valign`, `width`, `height` and `align` attributes common in email are read into the same style, so `<td width="84">` keeps `width: 84px`. Everything else — `class`, `id`, `data-*`, other properties — is dropped. This is also what keeps cell shading and borders pasted from Word and Excel.
+
+A cell's own width is kept on the cell, in any row and however narrow (a 1px divider cell stays 1px). Once its column has a width of its own, because it was resized, the column's width is written and the cell's is not. Cell properties shows the cell's own width in pixels when none of its columns has one, and setting or clearing the width there replaces it. Splitting a cell doesn't give each new cell the split cell's width, and a merged cell doesn't keep the width of the first cell merged. A table's or cell's text formatting (font, size, color, line height, bold, italic) goes onto the lines in its cells (see [Importing wrapped HTML](#importing-wrapped-html)). A row with fewer cells than the table's widest row is given the cells it lacks on import, each with an empty line that takes the table's text style, so a spacer row kept tiny by the table's `font-size: 1px` stays tiny.
+
+**How a table looks in the editor.** A table the editor inserts, or any table that doesn't set `cellpadding` or `cellspacing`, is drawn full width with collapsed borders, and its cells left-aligned with 8px of padding (header cells shaded) where they don't set their own. A table written for email, one that sets `cellpadding` or `cellspacing`, or a table nested in a cell or in the signature, is drawn as a mail client draws it: its own width, margin, border spacing, padding, alignment and header style. A table with a non-zero `border` (or a `border` attribute without a value, read as 1) shows solid gridlines. A table without a border (or with `border="0"`) gets a faint dashed outline instead, around the table and on each cell's right and bottom edges (all four when its cells are spaced apart), in `--md-table-aid-color`. It takes no room, isn't part of the saved HTML, isn't drawn over the table's or a cell's own visible border, and a read-only editor shows none. A borderless table drawn as in mail also has no minimum column width, so a 1px divider column is 1px wide; a table with a border (its attribute, as the editor inserts, or its own style) keeps columns at least 25px wide while editing, so an empty column can be clicked into. So a borderless table's empty column is as narrow in the editor as in mail, nearly 0px: for example, with `table_default_attributes` that set no border and a `cellpadding`, and `table_default_styles` without a width, a new table is a small box until something is typed in its cells. A column width set under 25px is shown, and saved, as set. An image in a cell of the signature isn't shrunk to fit the cell, as in mail, and can be resized past it; elsewhere, an image directly in the signature included, images still fit their space, so a wide image in a quoted newsletter doesn't overflow. The editing minimum is never written to the saved HTML: a column without a width is saved as a bare `<col>`, and a column width that was set is saved as set, also under 25px. An own border is recognized by its style, so a cell styled `border: 0 solid` or with a border on one side only gets no outline. Apart from the colgroup and the table's computed `min-width`, which is no longer written, none of this changes `getContent()`. A `border`, `cellpadding` or `cellspacing` is kept as a plain number, so `border="00"` is saved as `border="0"`.
 
 ### Pasting from Excel
 
@@ -1039,6 +1061,36 @@ This is handled by the exported `BlockFontStyle` extension (block defaults and t
 `setBlockFontFamily` / `setBlockFontSize` commands) layered with the inline
 `FontSize` mark and TipTap's `FontFamily` mark (per-selection overrides).
 
+A block font-family that holds `;`, `{`, `}`, `\` or `/` gives the default
+instead, so a quoted name holding a `;` cannot add other CSS to the line once its
+quotes are removed. A name that needs quotes (`Wingdings 2`, `Font & Co`) is
+written quoted. A font size or line height, on a line or on text, is kept and
+written only when it is a non-negative length (`px`, `pt`, `pc`, `in`, `cm`, `mm`,
+`em`, `rem`, `ex`, `ch`, `vw`, `vh`), a percentage, a number (for a line height) or a
+keyword, also when set by a command (`setBlockFontSize`,
+`setFontSize`, `setLineHeight`, and so `execCommand('fontSize')` and
+`execCommand('LineHeight')`): not `calc()`, `var()` or a value with a second
+declaration.
+
+### Other line formatting
+
+A line also keeps its text `color` and its `margin-top` and `margin-bottom`
+(non-negative `px`, `pt`, `pc`, `in`, `cm`, `mm`, `em` or `rem`, so Outlook's
+`margin: 0cm` and `margin: 0in` are kept),
+through the exported `BlockStyle` extension and its `BLOCK_STYLE_RULES`. Its left
+margin is its indent, and its line height is set with `lineheight`. **Remove color**
+in the text color picker, and `execCommand('forecolor', false, '')`, remove a
+line's own color from the selected text as well as the inline one, in every cell of
+a cell selection (the `unsetBlockColor` command). The rest of the line keeps the
+color, and a caret alone changes nothing, as for the inline color.
+
+A `font-weight` above 500, `bold` or `bolder` loads as bold; 500 does not.
+Without a medium face, a browser draws 500 at the normal weight, so loading it as
+bold would make text bolder than it looked. For the same reason, a `<b>` or
+`<strong>` whose own style sets a lighter weight (500 or below, `normal`,
+`lighter`) is not bold, and an element inside bold text that sets one ends the
+bold there; `inherit`, `unset` and `var()` keep it bold.
+
 ## Show Blocks
 
 Show blocks draws a dashed outline around each block, labeled with its tag (`P`, `DIV`, `H1` to `H6`, `BLOCKQUOTE`, `UL`, `OL`, `PRE` and `TABLE`), so you can see how the content is built: where one paragraph ends and the next begins, or what a quote or list holds. Each label sits in a little room above its block's text, so blocks move down a little while it is on.
@@ -1288,6 +1340,7 @@ import { fontNames, CHAR_MAP, EMOJI_CATEGORIES, EMOJI_DATA, TRANSLATION_KEYS, DE
 // TABLE_BUTTON_NAMES — every table toolbar button name
 // TABLE_STYLE_RULES, ROW_STYLE_RULES, CELL_STYLE_RULES — the style properties a table, row and cell keep
 // IMAGE_STYLE_RULES — the style properties an image keeps (float, margins, border)
+// BLOCK_STYLE_RULES — the style properties a line keeps besides its font, indent and line height (color, top and bottom margins)
 ```
 
 ## Custom Toolbar Button API
@@ -1440,6 +1493,7 @@ The editor DOM uses BEM-style classes you can target for further customization:
 - `.md-table-dialog` — the table dialogs
 - `.selectedCell` — a cell in a cell selection; set `--md-table-selection-color` on the editor to change its highlight
 - `.column-resize-handle` — the column border being dragged; set `--md-table-resize-color` to change its color
+- The dashed outline of a table without a border — set `--md-table-aid-color` on the editor (or a table) to change its color; the dark and confab skins set it
 
 ## Browser Support
 

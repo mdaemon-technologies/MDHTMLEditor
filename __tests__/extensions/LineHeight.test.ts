@@ -126,4 +126,35 @@ describe('LineHeight Extension', () => {
       expect(html).toContain('line-height');
     });
   });
+
+  describe('value check', () => {
+    it('does not write a line height that is not one', () => {
+      editor.commands.setTextSelection(1);
+      editor.commands.setLineHeight('1; position: fixed');
+      const host = document.createElement('div');
+      host.innerHTML = editor.getHTML();
+      const p = host.querySelector('p') as HTMLElement;
+      expect(p.style.position).toBe('');
+      expect(p.style.lineHeight).toBe('');
+    });
+
+    it('does not write a line height that is a variable or calculation', () => {
+      editor.commands.setTextSelection(1);
+      editor.commands.setLineHeight('calc(100vh)');
+      expect(editor.getHTML()).not.toContain('calc(');
+      editor.commands.setLineHeight('var(--x)');
+      expect(editor.getHTML()).not.toContain('var(');
+    });
+
+    it('keeps a line height in ex', () => {
+      editor.commands.setContent('<p style="line-height: 2ex">x</p>');
+      expect(editor.getHTML()).toContain('line-height: 2ex');
+    });
+
+    it('still writes a valid line height', () => {
+      editor.commands.setTextSelection(1);
+      editor.commands.setLineHeight('1.5');
+      expect(editor.getHTML()).toContain('line-height: 1.5');
+    });
+  });
 });

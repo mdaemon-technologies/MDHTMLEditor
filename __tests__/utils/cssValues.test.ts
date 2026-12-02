@@ -8,6 +8,11 @@ import {
   CSS_LENGTH,
   CSS_LENGTH_OR_PERCENT,
   CSS_BORDER_STYLE,
+  CSS_FONT_FAMILY,
+  CSS_FONT_SIZE,
+  CSS_LINE_HEIGHT,
+  fontFamilyCss,
+  legacyColor,
   mergeStyle,
   pickStyle,
   sanitizeStyle,
@@ -111,6 +116,47 @@ describe('cssValues', () => {
       expect(sanitizeStyle('color: red', RULES)).toBeNull();
       expect(sanitizeStyle(null, RULES)).toBeNull();
       expect(sanitizeStyle(42, RULES)).toBeNull();
+    });
+  });
+  describe('font values', () => {
+    it.each(['arial, helvetica, sans-serif', 'Times New Roman, serif', 'Font & Co', 'MS ゴシック'])('allows the font list %s', (value) => {
+      expect(CSS_FONT_FAMILY.test(value)).toBe(true);
+    });
+
+    it.each(['a;position:fixed', 'a{', 'a}', 'a\\b', 'a /* b', ''])('refuses the font list %s', (value) => {
+      expect(CSS_FONT_FAMILY.test(value)).toBe(false);
+    });
+
+    it('quotes only the font names that need it', () => {
+      expect(fontFamilyCss('Times New Roman, serif')).toBe('Times New Roman, serif');
+      expect(fontFamilyCss('Wingdings 2, Font & Co, -apple-system')).toBe('"Wingdings 2", "Font & Co", -apple-system');
+      expect(fontFamilyCss('MS ゴシック, Verdana')).toBe('MS ゴシック, Verdana');
+      expect(fontFamilyCss('"Arial", \'Georgia\'')).toBe('Arial, Georgia');
+    });
+
+    it.each(['12pt', '1.5em', '1rem', '80%', '0', 'x-small', 'xxx-large', 'smaller'])('allows the font size %s', (value) => {
+      expect(CSS_FONT_SIZE.test(value)).toBe(true);
+    });
+
+    it.each(['var(--x)', 'calc(1px + 1px)', '-1px', 'inherit', '1px; position: fixed'])('refuses the font size %s', (value) => {
+      expect(CSS_FONT_SIZE.test(value)).toBe(false);
+    });
+
+    it.each(['normal', '1.2', '0', '14px', '150%'])('allows the line height %s', (value) => {
+      expect(CSS_LINE_HEIGHT.test(value)).toBe(true);
+    });
+
+    it.each(['calc(100vh)', 'var(--x)', '1; position: fixed', 'inherit'])('refuses the line height %s', (value) => {
+      expect(CSS_LINE_HEIGHT.test(value)).toBe(false);
+    });
+  });
+
+  describe('legacyColor', () => {
+    it('reads a bare hex value as browsers do', () => {
+      expect(legacyColor('ffcc00')).toBe('#ffcc00');
+      expect(legacyColor(' 0f0 ')).toBe('#0f0');
+      expect(legacyColor('red')).toBe('red');
+      expect(legacyColor(null)).toBe('');
     });
   });
 });

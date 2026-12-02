@@ -226,4 +226,38 @@ describe('flattenWrapperBlocks', () => {
       expect(out).not.toContain('background');
     });
   });
+
+  describe('lines in signatures and table cells', () => {
+    it("gives text directly in a styled signature a line with the signature's font", () => {
+      expect(flattenWrapperBlocks('<div id="signature" style="font-family: Arial">Jane<br>Doe</div>')).toBe(
+        '<div id="signature" style="font-family: Arial"><p style="font-family: Arial;">Jane<br>Doe</p></div>',
+      );
+    });
+
+    it("gives a cell's lines the nearest value of each property", () => {
+      const out = flattenWrapperBlocks(
+        '<table style="font-size: 1px; color: red"><tbody><tr><td style="font-size: 9pt"><div>a</div></td></tr></tbody></table>',
+      );
+      expect(out).toContain('<div style="font-size: 9pt; color: red;">a</div>');
+    });
+
+    it('leaves a table without text style around it as it is', () => {
+      const table = '<table style="width: 50%"><tbody><tr><td>a</td></tr></tbody></table>';
+      expect(flattenWrapperBlocks(table)).toBe(table);
+    });
+
+    it('styles the lines of a marked quote in a cell, but not the quote itself', () => {
+      const out = flattenQuotes(
+        `<table><tbody><tr><td style="color: red"><div class="${MARKER}"><div>a</div></div></td></tr></tbody></table>`,
+      );
+      expect(out).toContain(`<div class="${MARKER}"><div style="color: red;">a</div></div>`);
+    });
+
+    it('works out a relative size before copying it', () => {
+      const out = flattenWrapperBlocks(
+        '<table style="font-size: 10pt"><tbody><tr><td style="font-size: 80%; line-height: 150%"><div>a</div></td></tr></tbody></table>',
+      );
+      expect(out).toContain('<div style="font-size: 8pt; line-height: 12pt;">a</div>');
+    });
+  });
 });

@@ -15,6 +15,7 @@ import { Paragraph } from '@tiptap/extension-paragraph';
 import { Subscript } from '@tiptap/extension-subscript';
 import { Superscript } from '@tiptap/extension-superscript';
 import { Underline } from '@tiptap/extension-underline';
+import { Bold } from '@tiptap/extension-bold';
 import { TextAlign } from '@tiptap/extension-text-align';
 import { TextStyle } from '@tiptap/extension-text-style';
 import { FontFamily } from '@tiptap/extension-font-family';
@@ -35,6 +36,8 @@ import { BlockFontStyle } from '../extensions/BlockFontStyle';
 import { BlockIndent } from '../extensions/BlockIndent';
 import { TabCharacter } from '../extensions/TabCharacter';
 import { LineHeight } from '../extensions/LineHeight';
+import { BlockStyle } from '../extensions/BlockStyle';
+import { LinkStyle } from '../extensions/LinkStyle';
 import { TextDirection } from '../extensions/TextDirection';
 import { LinkEscape, LINK_ESCAPE_META } from '../extensions/LinkEscape';
 import { SignatureBlock } from '../extensions/SignatureBlock';
@@ -110,8 +113,59 @@ const FULL_TOOLBAR = 'bold italic underline strikethrough subscript superscript 
  */
 export type TableChange = 'insert' | 'structure' | 'style' | 'none';
 
-/** The style properties a cell keeps: what mceTableApplyCellStyle can set. */
-const CELL_STYLE_PROPERTIES = new Set(CELL_STYLE_RULES.map(([property]) => property));
+/**
+ * The style properties a cell keeps: what mceTableApplyCellStyle can set. Not
+ * the width: a cell's width is set as its column's (the Cell dialog), which
+ * wins over a width of the cell's own.
+ */
+const CELL_STYLE_PROPERTIES = new Set(
+  CELL_STYLE_RULES.map(([property]) => property).filter((property) => property !== 'width')
+);
+
+/**
+ * A font-weight a browser draws bold: `bold`, `bolder`, or a number above 500
+ * (with no face of that weight, one above 500 is drawn with the bold face).
+ */
+const BOLD_WEIGHT = /^(bold(er)?|50[1-9]|5[1-9]\d|[6-9]\d\d|1000)$/;
+
+/**
+ * A font-weight a browser draws at the normal weight: `normal`, `lighter`, or a
+ * number up to 500. Not `inherit`, `unset` or `var()`, which keep the weight
+ * around them.
+ */
+const LIGHT_WEIGHT = /^(normal|lighter|[1-9]\d?|[1-4]\d\d|500)$/;
+
+/**
+ * TipTap's Bold, except that a font-weight is bold only above 500. TipTap
+ * counts 500 as bold, but without a medium face a browser draws 500 as 400
+ * (CSS font matching), so text set in 500 would turn bold on loading. A <b> or
+ * <strong> whose own style sets a lighter weight is drawn at that weight, so it
+ * is not bold either, and an element inside bold text that sets one ends the
+ * bold there (TipTap ends it only for exactly 400).
+ *
+ * Registered just before StarterKit, at the same priority, so that it keeps the
+ * place in the schema's mark order it had as StarterKit's first extension: the
+ * output nests marks in that order (`<span style><strong><em>`).
+ */
+const BOLD = Bold.extend({
+  parseHTML() {
+    return (this.parent?.() ?? []).map((rule) => {
+      if ('style' in rule && rule.style === 'font-weight') {
+        return { ...rule, getAttrs: (value: string) => BOLD_WEIGHT.test(value) && null };
+      }
+      if ('style' in rule && rule.style === 'font-weight=400') {
+        return { ...rule, style: 'font-weight', getAttrs: (value: string) => LIGHT_WEIGHT.test(value) && null };
+      }
+      if ('tag' in rule && (rule.tag === 'b' || rule.tag === 'strong')) {
+        return {
+          ...rule,
+          getAttrs: (node: HTMLElement) => !LIGHT_WEIGHT.test(node.style.fontWeight) && null,
+        };
+      }
+      return rule;
+    });
+  },
+});
 
 /** The first image file in pasted or dropped data, from its items or else its files. */
 function imageFileOf(data: DataTransfer): File | null {
@@ -656,6 +710,8 @@ export class HTMLEditor implements IMDHTMLEditor {
     const useDivBlocks = this.config.forced_root_block === 'div';
 
     const extensions: AnyExtension[] = [
+      // Before StarterKit: see BOLD.
+      BOLD,
       StarterKit.configure({
         codeBlock: false, // We use CodeBlockLowlight instead
         // StarterKit v3 bundles its own Link. Left enabled, its plugins run
@@ -665,6 +721,8 @@ export class HTMLEditor implements IMDHTMLEditor {
         link: false,
         // Replaced by MarkedQuote below, which keeps the quote_marker_class marker.
         blockquote: false,
+        // Replaced by BOLD below, which does not make font-weight 500 bold.
+        bold: false,
         // When forced_root_block is 'div', swap StarterKit's <p> paragraph for
         // a custom Paragraph that renders as <div> (CKEditor ENTER_DIV parity).
         // StarterKit enables trailingNode by default; it accepts `false` to
@@ -704,6 +762,10 @@ export class HTMLEditor implements IMDHTMLEditor {
       // in a list, a block indent for a selection.
       BlockIndent.configure({ tableTabNavigation: this.config.table_tab_navigation !== false }),
       LineHeight,
+      // A line's text color and its top and bottom margins.
+      BlockStyle,
+      // A link's own color, font, size and `text-decoration: none`.
+      LinkStyle,
       Color,
       Highlight.configure({
         multicolor: true,
@@ -988,9 +1050,9 @@ export class HTMLEditor implements IMDHTMLEditor {
    * The single parse pass every path that brings HTML *into* the editor must run
    * — setContent(), insertContent(). Repairs backslash-escaped closing tags
    * (`<\/p>` → `</p>`, see unescapeTagSlashes), moves what a `<map>` holds
-   * besides its areas out of it (see liftMapContent), dissolves block-only wrapper
-   * `<div>`s that would otherwise each import as a stray blank line (see
-   * flattenWrapperBlocks), and strips the export-only <br> from empty blocks so
+   * besides its areas out of it (see liftMapContent), turns `<font>` into a
+   * styled `<span>` and dissolves block-only wrapper `<div>`s that would
+   * otherwise each import as a stray blank line (see flattenWrapperBlocks), and strips the export-only <br> from empty blocks so
    * a blank line does not import as a hardBreak (which would render as two
    * lines). Inverse of formatOutput().
    *
@@ -1249,7 +1311,8 @@ export class HTMLEditor implements IMDHTMLEditor {
           // An empty value or 'none' clears the color, matching the picker's
           // "Remove color" without stripping other marks the way removeformat does
           if (value === '' || value === 'none') {
-            chain.unsetColor().run();
+            // The inline color, and the lines' and links' own color.
+            chain.unsetColor().unsetBlockColor().unsetLinkColor().run();
           } else {
             chain.setColor(value).run();
           }
@@ -1405,7 +1468,7 @@ export class HTMLEditor implements IMDHTMLEditor {
       case 'mcetablemergecells':
         return run('structure', (c) => c.mergeTableCells());
       case 'mcetablesplitcells':
-        return run('insert', (c) => c.splitCell());
+        return run('insert', (c) => c.splitTableCell());
       case 'mcetabledelete':
         return run('structure', (c) => c.deleteTable());
       case 'mcetablecutrow':

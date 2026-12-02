@@ -114,4 +114,36 @@ describe('FontSize Extension', () => {
       expect(html).toContain('font-size');
     });
   });
+
+  describe('value check', () => {
+    it('does not write a font size that is not one', () => {
+      editor.commands.setTextSelection({ from: 1, to: 5 });
+      editor.commands.setFontSize('1px; position: fixed');
+      const host = document.createElement('div');
+      host.innerHTML = editor.getHTML();
+      expect(host.innerHTML).not.toContain('position');
+    });
+
+    it('does not write a font size that is a variable or calculation', () => {
+      editor.commands.setTextSelection({ from: 1, to: 5 });
+      editor.commands.setFontSize('var(--huge)');
+      expect(editor.getHTML()).not.toContain('var(');
+    });
+
+    it.each(['0.5in', '2ex', '1.2cm', '3vw'])('keeps a size of %s', (size) => {
+      editor.commands.setContent(`<p><span style="font-size: ${size}">x</span></p>`);
+      expect(editor.getHTML()).toContain(`font-size: ${size}`);
+    });
+
+    it('keeps a relative size keyword', () => {
+      editor.commands.setContent('<p><span style="font-size: smaller">x</span></p>');
+      expect(editor.getHTML()).toContain('font-size: smaller');
+    });
+
+    it('still writes a valid font size', () => {
+      editor.commands.setTextSelection({ from: 1, to: 5 });
+      editor.commands.setFontSize('14pt');
+      expect(editor.getHTML()).toContain('font-size: 14pt');
+    });
+  });
 });

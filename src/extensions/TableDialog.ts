@@ -278,7 +278,11 @@ export class TableDialog {
     const cell = state.doc.nodeAt(positions[0]) as PMNode;
     const { attrs } = cell;
     const style = attrs.style;
-    const width = Array.isArray(attrs.colwidth) && attrs.colwidth[0] ? String(attrs.colwidth[0]) : '';
+    // The column's width, or else, when none of the cell's columns has one, the
+    // cell's own in pixels (84px is shown as 84): the field takes pixels only.
+    const columns: number[] = Array.isArray(attrs.colwidth) ? attrs.colwidth : [];
+    const ownWidth = /^(\d+(\.\d+)?)px$/.exec(styleValue(style, 'width'))?.[1] ?? '';
+    const width = columns[0] ? String(columns[0]) : columns.some((w) => w > 0) ? '' : ownWidth;
 
     const tabs: TabSpec[] = [{
       label: t('General'),

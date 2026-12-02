@@ -320,6 +320,34 @@ describe('TableDialog', () => {
       expect(table.querySelectorAll('tr')[1].children[1].getAttribute('colwidth')).toBe('120');
     });
 
+    it("shows a cell's own width in pixels when its column has none", () => {
+      create({}, '<table><tbody><tr><td width="84">a</td><td style="width: 40%">b</td></tr></tbody></table>');
+      cursorIn(editor, 0, 0);
+      editor.execCommand('mceTableCellProps');
+      expect(field('width')!.value).toBe('84');
+      // Opening the dialog again replaces the open one. A percentage is not
+      // shown: the field takes pixels only.
+      cursorIn(editor, 0, 1);
+      editor.execCommand('mceTableCellProps');
+      expect(field('width')!.value).toBe('');
+    });
+
+    it("does not show a cell's own width when one of its columns has a width", () => {
+      create({}, '<table><tbody><tr><td colspan="2" colwidth="0,120" style="width: 84px">a</td></tr><tr><td>b</td><td>c</td></tr></tbody></table>');
+      cursorIn(editor, 0, 0);
+      editor.execCommand('mceTableCellProps');
+      expect(field('width')!.value).toBe('');
+    });
+
+    it("clears a cell's own width when the Width field is emptied", () => {
+      create({}, '<table><tbody><tr><td width="84">a</td></tr></tbody></table>');
+      cursorIn(editor, 0, 0);
+      editor.execCommand('mceTableCellProps');
+      setField('width', '');
+      save();
+      expect(editor.getContent()).not.toMatch(/<td[^>]*width/);
+    });
+
     it('rejects a width that is not a number of pixels, leaving the column alone', () => {
       create({}, '<table><tbody><tr><td colwidth="80">a</td></tr></tbody></table>');
       cursorIn(editor, 0, 0);

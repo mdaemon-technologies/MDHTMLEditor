@@ -414,6 +414,16 @@ Raw HTML such as &lt;u&gt;this&lt;/u&gt; pastes as visible text, and \*escaped\*
       </div>
 
       <div class="card">
+        <div class="card-header">Styled signature</div>
+        <div class="card-body">
+          <p style="font-size:11px;color:#888;margin:0 0 8px;">Loads a signature laid out in a table, as mail clients write them: the signature's own font, a cell's font and padding, <code>&lt;font face size color&gt;</code> lines, a photo wider than its cell (the column widens for it, as in mail), a 1px divider cell in the second row, a spacer row kept tiny by the table's <code>font-size:1px; line-height:0</code>, a short last row with one cell where the others have three (the cells the editor adds stay tiny too), a link without its underline, a grey italic disclaimer with a top margin, and text in <code>font-weight:500</code>, which stays at normal weight. Each line takes the font around it, so none shows the editor's default font, while the body line above the signature still does. The table sets <code>border="0" cellpadding="0" cellspacing="0"</code>, so the editor draws it as mail clients do: no gridlines, added padding or full width, only a faint dashed outline on its cells.</p>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="btn-load-signature">Load styled signature</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
         <div class="card-header">Content</div>
         <div class="card-body">
           <div class="control-group">

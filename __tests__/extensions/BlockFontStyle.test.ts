@@ -144,6 +144,79 @@ describe('BlockFontStyle Extension', () => {
     });
   });
 
+  describe('font-family values', () => {
+    /** The first paragraph of `html` after a parse/serialize cycle, parsed. */
+    function line(html: string): HTMLElement {
+      editor = createEditor(html);
+      const host = document.createElement('div');
+      host.innerHTML = editor.getHTML();
+      return host.querySelector('p') as HTMLElement;
+    }
+
+    it('cannot add a declaration through a quoted font name', () => {
+      const p = line(`<p style='font-family: "a;position:fixed;top:0"'>x</p>`);
+      expect(p.style.position).toBe('');
+      expect(p.style.top).toBe('');
+      expect(p.style.fontFamily).toBe('arial, helvetica, sans-serif');
+    });
+
+    it('does not write a font-family set by a command that is not a font list', () => {
+      editor = createEditor('<p>x</p>');
+      editor.commands.setTextSelection(1);
+      editor.commands.setBlockFontFamily('a;position:fixed');
+      const host = document.createElement('div');
+      host.innerHTML = editor.getHTML();
+      const p = host.querySelector('p') as HTMLElement;
+      expect(p.style.position).toBe('');
+      expect(p.style.fontFamily).toBe('');
+    });
+
+    it('quotes a name that needs quotes when it writes it', () => {
+      editor = createEditor(`<p style="font-family: 'Wingdings 2', 'Font & Co', serif">x</p>`);
+      const host = document.createElement('div');
+      host.innerHTML = editor.getHTML();
+      expect(host.querySelector('p')!.getAttribute('style')).toContain('font-family: "Wingdings 2", "Font & Co", serif');
+    });
+
+    it('does not write a font-size set by a command that is a variable or calculation', () => {
+      editor = createEditor('<p>x</p>');
+      editor.commands.setTextSelection(1);
+      editor.commands.setBlockFontSize('var(--huge)');
+      expect(editor.getHTML()).not.toContain('var(');
+      editor.commands.setBlockFontSize('calc(1px + 1px)');
+      expect(editor.getHTML()).not.toContain('calc(');
+    });
+
+    it('does not write a font-size set by a command that is not a size', () => {
+      editor = createEditor('<p>x</p>');
+      editor.commands.setTextSelection(1);
+      editor.commands.setBlockFontSize('1px; position: fixed; top: 0');
+      const host = document.createElement('div');
+      host.innerHTML = editor.getHTML();
+      const p = host.querySelector('p') as HTMLElement;
+      expect(p.style.position).toBe('');
+      expect(p.style.fontSize).toBe('');
+    });
+
+    it('still writes a font-size set by a command', () => {
+      editor = createEditor('<p>x</p>');
+      editor.commands.setTextSelection(1);
+      editor.commands.setBlockFontSize('14pt');
+      expect(editor.getHTML()).toContain('font-size: 14pt');
+    });
+
+    // Read from the block attribute: jsdom's CSS parser rejects some unquoted
+    // names in the output that browsers accept (names in other scripts).
+    it.each([
+      ['"Times New Roman", serif', 'Times New Roman, serif'],
+      ['"MS ゴシック", Verdana', 'MS ゴシック, Verdana'],
+      ['Verdana, Geneva', 'Verdana, Geneva'],
+    ])('keeps %s', (family, kept) => {
+      editor = createEditor(`<p style='font-family: ${family}'>x</p>`);
+      expect(editor.state.doc.firstChild!.attrs.blockFontFamily).toBe(kept);
+    });
+  });
+
   it('lets an inline span override the block default for part of a paragraph', () => {
     // "this is A BIG font, and this is a small font" — mixed sizes in one block
     editor = createEditor('<p>start</p>');
